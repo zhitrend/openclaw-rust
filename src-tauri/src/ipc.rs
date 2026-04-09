@@ -111,7 +111,7 @@ pub async fn hostapi_fetch(
             };
 
             Ok(HostApiFetchResponse {
-                ok: true,
+                ok,
                 data: Some(HostApiFetchData {
                     status,
                     ok,
@@ -159,6 +159,7 @@ pub struct AppError {
 pub async fn ipc_invoke(
     channel: String,
     args: Option<Vec<serde_json::Value>>,
+    app_handle: tauri::AppHandle,
     store: State<'_, Arc<RwLock<AppStore>>>,
     gateway: State<'_, Arc<RwLock<GatewayManager>>>,
 ) -> Result<serde_json::Value, String> {
@@ -196,7 +197,7 @@ pub async fn ipc_invoke(
 
     // app:*
     if channel.starts_with("app:") {
-        return handle_app(&channel, &args_vec).await;
+        return handle_app(&channel, &args_vec, app_handle).await;
     }
 
     // shell:*
@@ -206,19 +207,17 @@ pub async fn ipc_invoke(
 
 
     // Fallback: proxy to Host API
-    let path = channel_to_path(&channel, &args);
+    let path = channel_to_path(&channel, &args_vec);
     if let Some(path) = path {
-        let req = HostApiFetchRequest {
-            path,
-            method: "GET".to_string(),
-            headers: None,
-            body: arg0,
-        };
-        let resp = hostapi_fetch(req).await?;
-        return Ok(serde_json::to_value(resp).map_err(|e| e.to_string())?);
+        let resp = hostapi_fetch(path, Some("GET".to_string()), None, arg0).await?;
+        if resp.ok {
+            if let Some(data) = resp.data {
+                return Ok(data.json.unwrap_or(serde_json::Value::Null));
+            }
+        }
     }
 
-    Err(format!("Unknown IPC channel: {}", channel))
+    handle_misc(&channel, &args_vec, store).await
 }
 
 fn channel_to_path(channel: &str, _args: &[serde_json::Value]) -> Option<String> {
@@ -444,7 +443,7 @@ async fn handle_settings(
     }
 }
 
-async fn handle_app(channel: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
+async fn handle_app(channel: &str, args: &[serde_json::Value], app_handle: tauri::AppHandle) -> Result<serde_json::Value, String> {
     match channel {
         "app:version" => Ok(serde_json::json!("0.2.2")),
         "app:name" => Ok(serde_json::json!("ClawX")),
@@ -456,37 +455,37 @@ async fn handle_app(channel: &str, args: &[serde_json::Value]) -> Result<serde_j
                 .join("clawx");
             Ok(serde_json::json!(path.to_string_lossy()))
         }
+        "app:quit" => {
+            app_handle.exit(0);
+            Ok(serde_json::json!(null))
+        }
+        "app:relaunch" => {
+            app_handle.restart();
+            Ok(serde_json::json!(null))
+        }
         _ => Err(format!("Unknown app channel: {}", channel)),
     }
 }
 
-async fn handle_shell(channel: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
+async fn handle_shell(channel: &str, _args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
     match channel {
         "shell:openExternal" => {
-            let url = args.get(0).and_then(|v| v.as_str()).unwrap_or("").to_string();
-            tauri::async_runtime::spawn(async move {
-                open_url(&url);
-            });
+            let url = _args.get(0).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let _ = open::that(url);
             Ok(serde_json::json!(null))
         }
-        "shell:showItemInFolder" | "shell:openPath" => {
-            let path = args.get(0).and_then(|v| v.as_str()).unwrap_or("").to_string();
-            tauri::async_runtime::spawn(async move {
-                show_item_in_folder(&path);
-            });
+        "shell:showItemInFolder" => {
+            let path = _args.get(0).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            show_item_in_folder(&path);
+            Ok(serde_json::json!(null))
+        }
+        "shell:openPath" => {
+            let path = _args.get(0).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let _ = open::that(path);
             Ok(serde_json::json!(null))
         }
         _ => Err(format!("Unknown shell channel: {}", channel)),
     }
-}
-
-fn open_url(url: &str) {
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(url).spawn();
-    #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("cmd").args(["/c", "start", url]).spawn();
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
 fn show_item_in_folder(path: &str) {
@@ -507,8 +506,98 @@ async fn handle_misc(
         "window:minimize" | "window:maximize" | "window:close" => Ok(serde_json::json!(null)),
         "window:isMaximized" => Ok(serde_json::json!(false)),
         "dialog:open" => Ok(serde_json::json!({ "canceled": true })),
-        "session:delete" => Ok(serde_json::json!({ "success": true })),
-        "file:stage" | "file:stageBuffer" => Ok(serde_json::json!([])),
+        "file:stage" => {
+            let file_paths = args.iter().flat_map(|v| v.as_array()).flatten().filter_map(|v| v.as_str()).collect::<Vec<_>>();
+            let outbound_dir = crate::config::get_openclaw_dir().join("media").join("outbound");
+            std::fs::create_dir_all(&outbound_dir).map_err(|e| e.to_string())?;
+
+            let mut results = Vec::new();
+            for file_path in file_paths {
+                let id = uuid::Uuid::new_v4().to_string();
+                let path = std::path::Path::new(file_path);
+                let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+                let fileName = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                let staged_name = if ext.is_empty() { id.clone() } else { format!("{}.{}", id, ext) };
+                let staged_path = outbound_dir.join(&staged_name);
+                
+                std::fs::copy(path, &staged_path).map_err(|e| e.to_string())?;
+                let meta = std::fs::metadata(&staged_path).map_err(|e| e.to_string())?;
+                
+                results.push(serde_json::json!({
+                    "id": id,
+                    "fileName": fileName,
+                    "mimeType": "application/octet-stream", // Simplified
+                    "fileSize": meta.len(),
+                    "stagedPath": staged_path.to_string_lossy(),
+                    "preview": null
+                }));
+            }
+            Ok(serde_json::json!(results))
+        }
+        "file:stageBuffer" => {
+            let payload = args.get(0).ok_or("Missing payload")?;
+            let base64 = payload.get("base64").and_then(|v| v.as_str()).ok_or("Missing base64")?;
+            let fileName = payload.get("fileName").and_then(|v| v.as_str()).ok_or("Missing fileName")?;
+            
+            let outbound_dir = crate::config::get_openclaw_dir().join("media").join("outbound");
+            std::fs::create_dir_all(&outbound_dir).map_err(|e| e.to_string())?;
+            
+            let id = uuid::Uuid::new_v4().to_string();
+            let path = std::path::Path::new(fileName);
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+            let staged_name = if ext.is_empty() { id.clone() } else { format!("{}.{}", id, ext) };
+            let staged_path = outbound_dir.join(&staged_name);
+            
+            use base64::{Engine as _, engine::general_purpose};
+            let buffer = general_purpose::STANDARD.decode(base64).map_err(|e| e.to_string())?;
+            std::fs::write(&staged_path, &buffer).map_err(|e| e.to_string())?;
+            
+            Ok(serde_json::json!({
+                "id": id,
+                "fileName": fileName,
+                "mimeType": "application/octet-stream",
+                "fileSize": buffer.len(),
+                "stagedPath": staged_path.to_string_lossy(),
+                "preview": null
+            }))
+        }
+        "session:delete" => {
+            let session_key = args.get(0).and_then(|v| v.as_str()).unwrap_or("");
+            if !session_key.starts_with("agent:") {
+                return Err("Invalid session key".to_string());
+            }
+            let parts: Vec<&str> = session_key.split(':').collect();
+            if parts.len() < 3 {
+                return Err("Invalid session key format".to_string());
+            }
+            let agent_id = parts[1];
+            let suffix = parts[2];
+            
+            let sessions_dir = crate::config::get_openclaw_dir().join("agents").join(agent_id).join("sessions");
+            let session_file = sessions_dir.join(format!("{}.jsonl", suffix));
+            let deleted_file = sessions_dir.join(format!("{}.deleted.jsonl", suffix));
+            
+            if session_file.exists() {
+                std::fs::rename(session_file, deleted_file).map_err(|e| e.to_string())?;
+            }
+            
+            // Also try to remove from sessions.json if it exists
+            let sessions_json_path = sessions_dir.join("sessions.json");
+            if sessions_json_path.exists() {
+                if let Ok(content) = std::fs::read_to_string(&sessions_json_path) {
+                    if let Ok(mut json) = serde_json::from_str::<serde_json::Value>(&content) {
+                        if let Some(sessions) = json.get_mut("sessions").and_then(|s| s.as_array_mut()) {
+                            sessions.retain(|s| s.get("key").and_then(|k| k.as_str()) != Some(session_key));
+                        } else if let Some(obj) = json.as_object_mut() {
+                            obj.remove(session_key);
+                        }
+                        let _ = std::fs::write(&sessions_json_path, serde_json::to_string_pretty(&json).unwrap());
+                    }
+                }
+            }
+            
+            Ok(serde_json::json!({ "success": true }))
+        }
         "media:getThumbnails" => Ok(serde_json::json!([])),
         "media:saveImage" => Ok(serde_json::json!({ "success": false })),
         "uv:check" => {

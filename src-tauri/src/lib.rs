@@ -1,11 +1,12 @@
 mod gateway;
-mod host_api;
-mod store;
-mod ipc;
-mod config;
-mod agent;
-mod provider;
-mod utils;
+pub mod config;
+pub mod store;
+pub mod agent;
+pub mod provider;
+pub mod channel;
+pub mod host_api;
+pub mod ipc;
+pub mod utils;
 
 use tauri::Manager;
 use std::sync::Arc;

@@ -99,3 +99,26 @@ pub fn write_config(config: &OpenClawConfig) -> Result<(), String> {
     fs::write(config_path, content)
         .map_err(|e| format!("Failed to write openclaw.json: {}", e))
 }
+
+pub fn read_config_as_value() -> Result<serde_json::Value, String> {
+    let config_path = get_openclaw_dir().join("openclaw.json");
+    if !config_path.exists() {
+        return Ok(serde_json::json!({}));
+    }
+
+    let content = fs::read_to_string(&config_path)
+        .map_err(|e| format!("Failed to read openclaw.json: {}", e))?;
+    
+    serde_json::from_str(&content)
+        .map_err(|e| format!("Failed to parse openclaw.json: {}", e))
+}
+
+pub fn write_config_from_value(value: &serde_json::Value) -> Result<(), String> {
+    let openclaw_dir = get_openclaw_dir();
+    let config_path = openclaw_dir.join("openclaw.json");
+    let content = serde_json::to_string_pretty(value)
+        .map_err(|e| format!("Failed to serialize openclaw.json: {}", e))?;
+    
+    fs::write(config_path, content)
+        .map_err(|e| format!("Failed to write openclaw.json: {}", e))
+}
