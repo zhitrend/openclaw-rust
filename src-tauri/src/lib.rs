@@ -54,6 +54,9 @@ pub fn run() {
                 host_api::start_server(api_state, HOST_API_PORT).await;
             });
 
+            let gateway_clone = gateway.clone();
+            let store_clone = store.clone();
+
             tauri::async_runtime::spawn(async move {
                 let _ = workspace_utils::ensure_clawx_context().await;
                 let _ = workspace_utils::repair_clawx_only_bootstrap_files().await;
@@ -61,6 +64,15 @@ pub fn run() {
                 let _ = workspace_utils::ensure_builtin_skills_installed().await;
                 let _ = workspace_utils::ensure_preinstalled_skills_installed().await;
                 let _ = workspace_utils::ensure_all_bundled_plugins_installed().await;
+                
+                let s = store_clone.read().await;
+                let auto_start = s.get("gatewayAutoStart").and_then(|v| v.as_bool()).unwrap_or(true);
+                drop(s);
+
+                if auto_start {
+                    let g = gateway_clone.read().await;
+                    let _ = g.start(None).await;
+                }
                 
                 tokio::spawn(gateway_sync::start_config_sync());
             });
