@@ -9,6 +9,10 @@ pub struct ProviderDefinition {
     pub id: String,
     pub name: String,
     pub description: Option<String>,
+    pub category: String,
+    pub supported_auth_modes: Vec<String>,
+    pub default_auth_mode: String,
+    pub supports_multiple_accounts: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,13 +81,69 @@ pub struct ProviderWithKeyInfo {
 
 pub fn list_vendors() -> Vec<ProviderDefinition> {
     vec![
-        ProviderDefinition { id: "openai".to_string(), name: "OpenAI".to_string(), description: None },
-        ProviderDefinition { id: "anthropic".to_string(), name: "Anthropic".to_string(), description: None },
-        ProviderDefinition { id: "google".to_string(), name: "Google Gemini".to_string(), description: None },
-        ProviderDefinition { id: "deepseek".to_string(), name: "DeepSeek".to_string(), description: None },
-        ProviderDefinition { id: "groq".to_string(), name: "Groq".to_string(), description: None },
-        ProviderDefinition { id: "openrouter".to_string(), name: "OpenRouter".to_string(), description: None },
-        ProviderDefinition { id: "ollama".to_string(), name: "Ollama".to_string(), description: None },
+        ProviderDefinition {
+            id: "openai".to_string(),
+            name: "OpenAI".to_string(),
+            description: None,
+            category: "official".to_string(),
+            supported_auth_modes: vec!["api_key".to_string(), "oauth_browser".to_string()],
+            default_auth_mode: "api_key".to_string(),
+            supports_multiple_accounts: true,
+        },
+        ProviderDefinition {
+            id: "anthropic".to_string(),
+            name: "Anthropic".to_string(),
+            description: None,
+            category: "official".to_string(),
+            supported_auth_modes: vec!["api_key".to_string()],
+            default_auth_mode: "api_key".to_string(),
+            supports_multiple_accounts: true,
+        },
+        ProviderDefinition {
+            id: "google".to_string(),
+            name: "Google Gemini".to_string(),
+            description: None,
+            category: "official".to_string(),
+            supported_auth_modes: vec!["api_key".to_string(), "oauth_browser".to_string()],
+            default_auth_mode: "api_key".to_string(),
+            supports_multiple_accounts: true,
+        },
+        ProviderDefinition {
+            id: "deepseek".to_string(),
+            name: "DeepSeek".to_string(),
+            description: None,
+            category: "official".to_string(),
+            supported_auth_modes: vec!["api_key".to_string()],
+            default_auth_mode: "api_key".to_string(),
+            supports_multiple_accounts: true,
+        },
+        ProviderDefinition {
+            id: "groq".to_string(),
+            name: "Groq".to_string(),
+            description: None,
+            category: "compatible".to_string(),
+            supported_auth_modes: vec!["api_key".to_string()],
+            default_auth_mode: "api_key".to_string(),
+            supports_multiple_accounts: true,
+        },
+        ProviderDefinition {
+            id: "openrouter".to_string(),
+            name: "OpenRouter".to_string(),
+            description: None,
+            category: "compatible".to_string(),
+            supported_auth_modes: vec!["api_key".to_string()],
+            default_auth_mode: "api_key".to_string(),
+            supports_multiple_accounts: true,
+        },
+        ProviderDefinition {
+            id: "ollama".to_string(),
+            name: "Ollama".to_string(),
+            description: None,
+            category: "local".to_string(),
+            supported_auth_modes: vec!["local".to_string(), "api_key".to_string()],
+            default_auth_mode: "local".to_string(),
+            supports_multiple_accounts: true,
+        },
     ]
 }
 

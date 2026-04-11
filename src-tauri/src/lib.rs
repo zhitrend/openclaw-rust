@@ -7,6 +7,11 @@ pub mod channel;
 pub mod host_api;
 pub mod ipc;
 pub mod utils;
+pub mod tray;
+pub mod menu;
+pub mod workspace_utils;
+pub mod oauth;
+pub mod gateway_sync;
 
 use tauri::Manager;
 use std::sync::Arc;
@@ -25,6 +30,15 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_os::init())
+        // .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--silently"])))
         .setup(|app| {
             let _handle = app.handle().clone();
             let store = Arc::new(RwLock::new(
@@ -40,8 +54,22 @@ pub fn run() {
                 host_api::start_server(api_state, HOST_API_PORT).await;
             });
 
+            tauri::async_runtime::spawn(async move {
+                let _ = workspace_utils::ensure_clawx_context().await;
+                let _ = workspace_utils::repair_clawx_only_bootstrap_files().await;
+                let _ = workspace_utils::auto_install_cli_if_needed().await;
+                let _ = workspace_utils::ensure_builtin_skills_installed().await;
+                let _ = workspace_utils::ensure_preinstalled_skills_installed().await;
+                let _ = workspace_utils::ensure_all_bundled_plugins_installed().await;
+                
+                tokio::spawn(gateway_sync::start_config_sync());
+            });
+
             app.manage(store);
             app.manage(gateway);
+
+            let _ = tray::create_tray(&app.handle());
+            let _ = menu::create_menu(&app.handle());
 
             Ok(())
         })

@@ -273,7 +273,7 @@ async fn handle_app_request(
         }
         ("gateway", "status") => {
             let g = gateway.read().await;
-            let status = serde_json::to_value(g.get_status()).map_err(|e| e.to_string())?;
+            let status = serde_json::to_value(g.get_status().await).map_err(|e| e.to_string())?;
             Ok(serde_json::json!({"id": req.id, "ok": true, "data": status}))
         }
         ("agents", "list") => {
@@ -337,31 +337,31 @@ async fn handle_gateway(
     match channel {
         "gateway:status" => {
             let g = gateway.read().await;
-            Ok(serde_json::to_value(g.get_status()).map_err(|e| e.to_string())?)
+            Ok(serde_json::to_value(g.get_status().await).map_err(|e| e.to_string())?)
         }
         "gateway:isConnected" => {
             let g = gateway.read().await;
-            let status = g.get_status();
+            let status = g.get_status().await;
             Ok(serde_json::json!(status.state == "running"))
         }
         "gateway:start" => {
-            let mut g = gateway.write().await;
-            g.start()?;
+            let g = gateway.read().await; // Note: start is now taking &self
+            g.start(None).await?;
             Ok(serde_json::json!(null))
         }
         "gateway:stop" => {
-            let mut g = gateway.write().await;
-            g.stop()?;
+            let g = gateway.read().await; // Note: stop is now taking &self
+            g.stop().await?;
             Ok(serde_json::json!(null))
         }
         "gateway:restart" => {
-            let mut g = gateway.write().await;
-            g.restart()?;
+            let g = gateway.read().await; // Note: restart is now taking &self
+            g.restart(None).await?;
             Ok(serde_json::json!(null))
         }
         "gateway:getControlUiUrl" => {
             let g = gateway.read().await;
-            let status = g.get_status();
+            let status = g.get_status().await;
             let s = store.read().await;
             let token = s.get("gatewayToken")
                 .and_then(|v| v.as_str().map(String::from))
@@ -379,7 +379,7 @@ async fn handle_gateway(
             let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("POST");
             let body = req.get("body");
             let g = gateway.read().await;
-            let base = format!("http://127.0.0.1:{}", g.get_status().port);
+            let base = format!("http://127.0.0.1:{}", g.get_status().await.port);
             let url = format!("{}{}", base, path);
             let client = reqwest::Client::new();
             let mut http_req = match method {

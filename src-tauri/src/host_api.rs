@@ -70,7 +70,7 @@ pub async fn start_server(state: HostApiState, port: u16) {
 
 async fn sse_events(State(state): State<HostApiState>) -> impl IntoResponse {
     let gateway = state.gateway.read().await;
-    let status = gateway.get_status();
+    let status = gateway.get_status().await;
     let data = serde_json::to_string(&status).unwrap_or_else(|_| "{}".to_string());
     
     (
@@ -86,7 +86,7 @@ async fn sse_events(State(state): State<HostApiState>) -> impl IntoResponse {
 
 async fn gateway_info(State(state): State<HostApiState>) -> Json<Value> {
     let gateway = state.gateway.read().await;
-    let status = gateway.get_status();
+    let status = gateway.get_status().await;
     let store = state.store.read().await;
     let token = store.get("gatewayToken").and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
     Json(serde_json::json!({
@@ -107,7 +107,7 @@ async fn openclaw_doctor(Json(body): Json<Value>) -> Json<Value> {
 
 async fn gateway_status(State(state): State<HostApiState>) -> Json<Value> {
     let gateway = state.gateway.read().await;
-    Json(serde_json::to_value(gateway.get_status()).unwrap())
+    Json(serde_json::to_value(gateway.get_status().await).unwrap())
 }
 
 async fn gateway_health(State(state): State<HostApiState>) -> Json<Value> {
@@ -116,24 +116,24 @@ async fn gateway_health(State(state): State<HostApiState>) -> Json<Value> {
 }
 
 async fn gateway_start(State(state): State<HostApiState>) -> Json<Value> {
-    let mut gateway = state.gateway.write().await;
-    match gateway.start() {
+    let gateway = state.gateway.read().await;
+    match gateway.start(None).await {
         Ok(_) => Json(serde_json::json!({"success": true})),
         Err(e) => Json(serde_json::json!({"success": false, "error": e})),
     }
 }
 
 async fn gateway_stop(State(state): State<HostApiState>) -> Json<Value> {
-    let mut gateway = state.gateway.write().await;
-    match gateway.stop() {
+    let gateway = state.gateway.read().await;
+    match gateway.stop().await {
         Ok(_) => Json(serde_json::json!({"success": true})),
         Err(e) => Json(serde_json::json!({"success": false, "error": e})),
     }
 }
 
 async fn gateway_restart(State(state): State<HostApiState>) -> Json<Value> {
-    let mut gateway = state.gateway.write().await;
-    match gateway.restart() {
+    let gateway = state.gateway.read().await;
+    match gateway.restart(None).await {
         Ok(_) => Json(serde_json::json!({"success": true})),
         Err(e) => Json(serde_json::json!({"success": false, "error": e})),
     }
@@ -141,7 +141,7 @@ async fn gateway_restart(State(state): State<HostApiState>) -> Json<Value> {
 
 async fn gateway_control_ui(State(state): State<HostApiState>) -> Json<Value> {
     let gateway = state.gateway.read().await;
-    let status = gateway.get_status();
+    let status = gateway.get_status().await;
     let store = state.store.read().await;
     let token = store.get("gatewayToken").and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
     let url = format!("http://127.0.0.1:{}?token={}", status.port, urlencoding::encode(&token));
@@ -344,7 +344,7 @@ async fn agents_create(State(state): State<HostApiState>, Json(body): Json<Value
     match super::agent::create_agent(name) {
         Ok(snapshot) => {
             let gateway = state.gateway.read().await;
-            let _ = gateway.reload();
+            let _ = gateway.reload().await;
             Json(serde_json::to_value(snapshot).unwrap())
         }
         Err(e) => Json(serde_json::json!({"success": false, "error": e})),
@@ -356,7 +356,7 @@ async fn agents_update(State(state): State<HostApiState>, Path(id): Path<String>
     match super::agent::update_agent_name(&id, name) {
         Ok(snapshot) => {
             let gateway = state.gateway.read().await;
-            let _ = gateway.reload();
+            let _ = gateway.reload().await;
             Json(serde_json::to_value(snapshot).unwrap())
         }
         Err(e) => Json(serde_json::json!({"success": false, "error": e})),
@@ -367,7 +367,7 @@ async fn agents_delete(State(state): State<HostApiState>, Path(id): Path<String>
     match super::agent::delete_agent(&id) {
         Ok(snapshot) => {
             let gateway = state.gateway.read().await;
-            let _ = gateway.reload();
+            let _ = gateway.reload().await;
             Json(serde_json::to_value(snapshot).unwrap())
         }
         Err(e) => Json(serde_json::json!({"success": false, "error": e})),
@@ -379,7 +379,7 @@ async fn agents_update_model(State(state): State<HostApiState>, Path(id): Path<S
     match super::agent::update_agent_model(&id, model_ref) {
         Ok(snapshot) => {
             let gateway = state.gateway.read().await;
-            let _ = gateway.reload();
+            let _ = gateway.reload().await;
             Json(serde_json::to_value(snapshot).unwrap())
         }
         Err(e) => Json(serde_json::json!({"success": false, "error": e})),
@@ -408,7 +408,7 @@ async fn save_channel_config(
     match super::channel::save_channel_config(&channel_type, body) {
         Ok(_) => {
             let gateway = state.gateway.read().await;
-            let _ = gateway.reload();
+            let _ = gateway.reload().await;
             Json(serde_json::json!({"success": true}))
         }
         Err(e) => Json(serde_json::json!({"success": false, "error": e})),
@@ -422,7 +422,7 @@ async fn delete_channel_config(
     match super::channel::delete_channel_config(&channel_type) {
         Ok(_) => {
             let gateway = state.gateway.read().await;
-            let _ = gateway.reload();
+            let _ = gateway.reload().await;
             Json(serde_json::json!({"success": true}))
         }
         Err(e) => Json(serde_json::json!({"success": false, "error": e})),
