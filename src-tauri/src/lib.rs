@@ -14,6 +14,7 @@ pub mod oauth;
 pub mod gateway_sync;
 
 use tauri::Manager;
+use tauri::Emitter;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
@@ -39,6 +40,39 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--silently"])))
+        .on_menu_event(|app, event| {
+            match event.id.as_ref() {
+                "tray-show" => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                }
+                "tray-open-chat" => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                        let _ = window.emit("navigate", "/");
+                    }
+                }
+                "tray-open-settings" => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                        let _ = window.emit("navigate", "/settings");
+                    }
+                }
+                "tray-check-updates" => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.emit("update:check", ());
+                    }
+                }
+                "tray-quit" => {
+                    app.exit(0);
+                }
+                _ => {}
+            }
+        })
         .setup(|app| {
             let _handle = app.handle().clone();
             let store = Arc::new(RwLock::new(
@@ -66,6 +100,7 @@ pub fn run() {
                 let _ = workspace_utils::ensure_all_bundled_plugins_installed().await;
                 
                 let s = store_clone.read().await;
+                let _ = gateway_sync::sync_gateway_config_before_launch(&s).await;
                 let auto_start = s.get("gatewayAutoStart").and_then(|v| v.as_bool()).unwrap_or(true);
                 drop(s);
 
