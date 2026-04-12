@@ -296,8 +296,9 @@ async fn handle_app_request(
         ("provider", _) | ("cron", _) | ("usage", _) => {
             let path = format!("/api/{}/{}", module, action.replace("recentTokenHistory", "recent-token-history"));
             let client = reqwest::Client::new();
-    let url = format!("{}{}", HOST_API_BASE, path);
-    let method_str = method.unwrap_or_else(|| "GET".to_string()).to_uppercase();
+            let url = format!("{}{}", HOST_API_BASE, path);
+
+            match client.get(&url).send().await {
                 Ok(res) => {
                     let json: serde_json::Value = res.json().await.unwrap_or(serde_json::Value::Null);
                     Ok(serde_json::json!({"id": req.id, "ok": true, "data": json}))

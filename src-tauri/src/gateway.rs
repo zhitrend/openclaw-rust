@@ -96,7 +96,7 @@ impl GatewayManager {
 
             let openclaw = std::env::var("OPENCLAW_CLI").unwrap_or_else(|_| "openclaw".to_string());
             let mut cmd = Command::new(&openclaw);
-            cmd.args(["gateway", "serve", "--port", &current_status.port.to_string()]);
+            cmd.args(["gateway", "run", "--port", &current_status.port.to_string()]);
 
             if let Some(t) = current_token {
                 cmd.args(["--token", &t]);

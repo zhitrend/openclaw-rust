@@ -26,16 +26,20 @@ pub async fn auto_install_cli_if_needed() -> Result<Option<String>, String> {
     
     // 1. Check PATH
     if let Ok(path) = which::which(executable_name) {
-        info!("Found OpenClaw CLI at: {}", path.display());
-        return Ok(Some(path.to_string_lossy().to_string()));
+        let path_str = path.to_string_lossy().to_string();
+        info!("Found OpenClaw CLI at: {}", path_str);
+        std::env::set_var("OPENCLAW_CLI", &path_str);
+        return Ok(Some(path_str));
     }
     
     // 2. Check common local bin directory
     let home = dirs::home_dir().ok_or("Could not find home directory")?;
     let local_bin = home.join(".local").join("bin").join(executable_name);
     if local_bin.exists() {
-        info!("Found OpenClaw CLI in ~/.local/bin: {}", local_bin.display());
-        return Ok(Some(local_bin.to_string_lossy().to_string()));
+        let path_str = local_bin.to_string_lossy().to_string();
+        info!("Found OpenClaw CLI in ~/.local/bin: {}", path_str);
+        std::env::set_var("OPENCLAW_CLI", &path_str);
+        return Ok(Some(path_str));
     }
     
     // 3. Check for OPENCLAW_CLI env var
